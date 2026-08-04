@@ -31,18 +31,30 @@ Service Worker **لا يعمل من `file://`**، وهذا قيد متصفح ل�
 ```js
 // src/services/pwa.js
 export function offlineCapability() {
-  if (!('serviceWorker' in navigator)) return { ok: false, status: 'unsupported', ... };
-  if (!window.isSecureContext) {
-    return { ok: false, status: 'insecure',
-      message: window.location.protocol === 'file:'
-        ? 'التطبيق مفتوح عبر file:// ولا يمكن تفعيل العمل دون اتصال. شغّله عبر خادم محلي أو HTTPS.'
-        : 'العمل دون اتصال يتطلب HTTPS أو localhost' };
+  // Chrome يعتبر file:// سياقاً آمناً (isSecureContext === true) لكنه يرفض
+  // تسجيل Service Worker عليه، لذا نفحص البروتوكول صراحةً.
+  if (window.location.protocol === 'file:') {
+    return { ok: false, status: 'file', message: '…كل الوظائف والبيانات تعمل بالكامل، لكن…' };
   }
-  return { ok: true, ... };
+  if (!('serviceWorker' in navigator)) return { ok: false, status: 'unsupported', … };
+  if (!window.isSecureContext)        return { ok: false, status: 'insecure', … };
+  return { ok: true, status: 'ok', message: '' };
 }
 ```
 
-النتيجة تظهر في شاشة الإعدادات (بطاقة «حالة التطبيق») وكإشعار عند الإقلاع.
+النتيجة تظهر في شاشة الإعدادات (بطاقة «حالة التطبيق»). في وضع `file://` **لا يظهر إنذار**
+لأن الوضع مدعوم بالكامل — يظهر فقط توضيح لما هو غير متاح.
+
+### كيف يعمل وضع `file://`
+
+المتصفح يحجب وحدات ES عبر `file://` (CORS، `origin 'null'`)، لكنه يسمح بالسكربتات
+الكلاسيكية. لذلك `src/boot-guard.js` — وهو سكربت كلاسيكي — يفحص البروتوكول ويحمّل:
+
+- `file://` ⇒ `app.bundle.js` (حزمة كلاسيكية مُولَّدة بـ `node tools/build.mjs`)
+- `http(s)` ⇒ `src/app.js` (وحدات ES أصلية، بلا بناء)
+
+كما يحقن `<link rel="manifest">` و`preload` الخطوط في وضع الخادم فقط، لأن جلبهما عبر
+`file://` يفشل بخطأ CORS بلا فائدة.
 
 ---
 
